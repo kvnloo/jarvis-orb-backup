@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { createLaneEffects, laneReaction } from './lane-effects.js';
+import { clayVertexShader } from './lane-shader.js';
 
 /**
  * Jarvis Orb v3 — Premium quality. Less is more.
@@ -122,7 +124,7 @@ const fragmentShader = `
   }
 `;
 
-export function createOrb(canvas) {
+export function createOrb(canvas, { laneEffects = false, reducedMotion = false } = {}) {
   const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
   renderer.setSize(canvas.clientWidth, canvas.clientHeight);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -131,7 +133,8 @@ export function createOrb(canvas) {
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100);
-  camera.position.z = 3;
+  // Leave room for all three satellites during the opt-in scale pulses.
+  camera.position.z = laneEffects ? 3.75 : 3;
 
   // Bloom — barely visible, just softens edges
   const composer = new EffectComposer(renderer);
@@ -158,8 +161,18 @@ export function createOrb(canvas) {
   };
 
   const geometry = new THREE.SphereGeometry(0.75, 128, 128);
+  const lanes = laneEffects ? createLaneEffects({ reducedMotion }) : null;
+  const laneAxes = lanes?.slots.map(() => new THREE.Vector3());
+  const laneShapes = lanes?.slots.map(() => new THREE.Vector4());
+  const laneBlends = lanes?.slots.map(() => 0);
+  const inverseSpin = lanes ? new THREE.Quaternion() : null;
+  if (lanes) {
+    uniforms.uLaneAxis = { value: laneAxes };
+    uniforms.uLaneShape = { value: laneShapes };
+    uniforms.uLaneBlend = { value: laneBlends };
+  }
   const material = new THREE.ShaderMaterial({
-    vertexShader,
+    vertexShader: lanes ? clayVertexShader(vertexShader, lanes.slots.length) : vertexShader,
     fragmentShader,
     uniforms,
     transparent: true,
@@ -195,14 +208,17 @@ export function createOrb(canvas) {
 
   // === Sub orbs for team dispatch ===
   const subOrbs = [];
-  for (let i = 0; i < 3; i++) {
+  // Keep lane satellites separate so regular team_dispatch/team_result still work.
+  const laneMeshes = [];
+  for (let i = 0; i < 3 + (lanes?.slots.length ?? 0); i++) {
     const subGeo = new THREE.SphereGeometry(0.2, 48, 48);
+    const { uLaneAxis, uLaneShape, uLaneBlend, ...surfaceUniforms } = uniforms;
     const subMat = new THREE.ShaderMaterial({
       vertexShader,
       fragmentShader,
       uniforms: {
         ...Object.fromEntries(
-          Object.entries(uniforms).map(([k, v]) => [k, { value: v.value instanceof THREE.Color ? v.value.clone() : v.value }])
+          Object.entries(surfaceUniforms).map(([k, v]) => [k, { value: v.value instanceof THREE.Color ? v.value.clone() : v.value }])
         ),
         uScale: { value: 0.0 },
         uDisplacement: { value: 0.06 },
@@ -212,7 +228,38 @@ export function createOrb(canvas) {
     const subMesh = new THREE.Mesh(subGeo, subMat);
     subMesh.visible = false;
     scene.add(subMesh);
-    subOrbs.push(subMesh);
+    (i < 3 ? subOrbs : laneMeshes).push(subMesh);
+  }
+
+  function drawLanes(delta, elapsed) {
+    lanes.advance(delta);
+    inverseSpin.copy(mesh.quaternion).invert();
+    lanes.slots.forEach(({ angle, id, pose }, i) => {
+      const sub = laneMeshes[i];
+      sub.visible = id !== null && pose.detached;
+      laneBlends[i] = id !== null && !pose.detached ? pose.blend : 0;
+      if (id === null) return;
+      const x = Math.cos(angle), y = Math.sin(angle);
+      if (!pose.detached) {
+        laneAxes[i].set(x, y, 0).applyQuaternion(inverseSpin);
+        laneShapes[i].set(pose.bulge, pose.head, pose.offset, pose.neck);
+        return;
+      }
+      const scale = uniforms.uScale.value;
+      const surface = sub.material.uniforms;
+      const distance = (0.75 + pose.offset) * scale;
+      sub.position.set(distance * x, distance * y, 0);
+      sub.rotation.z = angle;
+      sub.scale.set(pose.stretch, 1 / Math.sqrt(pose.stretch), 1 / Math.sqrt(pose.stretch));
+      surface.uScale.value = pose.head * scale / 0.2;
+      surface.uTime.value = elapsed;
+      surface.uDisplacement.value = uniforms.uDisplacement.value * 0.12;
+      surface.uGlowIntensity.value = uniforms.uGlowIntensity.value;
+      surface.uAlertMix.value = uniforms.uAlertMix.value;
+      for (const name of ['uColor1', 'uColor2', 'uGlowColor', 'uAlertColor']) {
+        surface[name].value.copy(uniforms[name].value);
+      }
+    });
   }
 
   // === Event particles (memory_save) ===
@@ -302,6 +349,7 @@ export function createOrb(canvas) {
       if (animationTime <= 0) resetToIdle();
     }
 
+    if (lanes) drawLanes(delta, elapsed);
     updateParticles(delta);
     composer.render();
   }
@@ -383,10 +431,8 @@ export function createOrb(canvas) {
   // Start in disconnected state
   setConnected(false);
 
-  return {
-    animate,
-    setConnected,
-    triggerAnimation(type) {
+  function triggerAnimation(type, cue = null) {
+      uniforms.uAlertColor.value.set(cue?.color ?? 0xCC4466);
       currentAnimation = type;
       animationTime = 2.5;
 
@@ -474,7 +520,23 @@ export function createOrb(canvas) {
           resetToIdle();
           break;
       }
-    },
+      if (cue?.duration != null) animationTime = cue.duration;
+  }
+
+  return {
+    animate,
+    setConnected,
+    triggerAnimation(type) { triggerAnimation(type); },
+    ...(lanes ? {
+      spawnLane: lanes.spawn,
+      retireLane: lanes.retire,
+      react(kind) {
+        const cue = laneReaction(kind);
+        if (!cue || reducedMotion) return false;
+        triggerAnimation(cue.event, cue);
+        return true;
+      },
+    } : {}),
     resize(w, h) {
       renderer.setSize(w, h);
       composer.setSize(w, h);

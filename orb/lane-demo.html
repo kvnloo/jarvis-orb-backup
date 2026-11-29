@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Jarvis Orb — Lane Effects</title>
+  <style>
+    :root { color-scheme: dark; font: 16px system-ui, sans-serif; background: #090e19; color: #eef3ff; }
+    body { margin: 0; }
+    main { box-sizing: border-box; width: min(100%, 38rem); margin: auto; padding: 1.5rem 1.25rem; }
+    h1 { font-size: clamp(1.65rem, 5vw, 2.5rem); margin: 0.15em 0; letter-spacing: -0.04em; }
+    p { color: #b2bfd6; margin: .5rem 0; }
+    canvas { display: block; width: min(100%, 330px); aspect-ratio: 1; margin: .7rem auto; }
+    #status { text-align: center; color: #f1f4ff; min-height: 1.6em; margin: 0 0 1rem; }
+    .controls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; }
+    button { font: inherit; min-height: 44px; color: inherit; background: #151f33; border: 1px solid #394c6d; border-radius: .45rem; padding: .45rem; cursor: pointer; }
+    button:hover { background: #22314e; }
+    button:focus-visible { outline: 2px solid #67e0ff; outline-offset: 2px; }
+    button[data-action="verify"] { color: #83eaff; }
+    button[data-action="conflict"] { color: #ffad96; }
+    small { display: block; color: #a7b7d4; margin-top: 1.05rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <p>JARVIS ORB / INTERACTIVE DEMO</p>
+    <h1>Lane effects</h1>
+    <p>Watch a lane bud, separate, and merge back into the orb.</p>
+    <canvas id="orb" aria-hidden="true"></canvas>
+    <p id="status" role="status">Ready</p>
+    <div class="controls" aria-label="Lane effects">
+      <button data-action="spawn">Spawn lane</button>
+      <button data-action="retire">Retire lane</button>
+      <button data-action="absorb">Absorb</button>
+      <button data-action="verify">Verify</button>
+      <button data-action="conflict">Conflict</button>
+      <button data-action="compact">Compact</button>
+    </div>
+    <small>Sample lane events. No Brain server or external data.</small>
+  </main>
+  <script type="module" src="./src/lane-demo.js"></script>
+</body>
+</html>

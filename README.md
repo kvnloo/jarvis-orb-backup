@@ -167,6 +167,36 @@ The orb is not decorative. It shows you what the brain is doing, in real time.
 
 ---
 
+### Optional lane effects
+
+An embedding app can make a lane bud from the orb's surface, pinch off into a
+satellite, and merge back on retirement. Start the browser demo with `cd orb &&
+pnpm install && pnpm dev` and open `/lane-demo.html` on the Vite server. The demo
+uses sample events and does not need Brain Lite.
+
+```js
+const orb = createOrb(canvas, {
+  laneEffects: true,
+  reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches,
+});
+orb.setConnected(true);
+orb.animate();
+
+orb.spawnLane('draft');   // lane started
+orb.react('absorb');      // evidence arrived
+orb.react('verify');      // result accepted: cyan flash
+orb.react('conflict');    // conflicting result: red-orange pulse
+orb.react('compact');     // context reset: shrink, brighten, expand
+orb.retireLane('draft');  // lane ended
+```
+
+Map the host's own lane events to these calls; no lane-kit runtime is required.
+The three slots use caller-provided string IDs. A repeated spawn keeps the same
+slot (and reverses retirement if it was in progress). A full orb or an unknown
+retire ID returns `false`. With `reducedMotion`, satellites appear and disappear
+immediately and `react()` suppresses transient cues. Existing callers and Brain
+events are unchanged unless a host opts in to the lane API.
+
 ## In Practice
 
 **Monday morning standup** — *"What did we work on last week?"*
